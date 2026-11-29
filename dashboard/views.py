@@ -24,6 +24,8 @@ from core.fmp_client import search_symbols
 from .decorators import superuser_required
 from .models import EmailCampaign, EmailCampaignRecipient
 from .trader_seed import seed_trader_demo_data
+from .trade_ledger import pnl_for, reverse_and_delete, settle
+from django.db import transaction as db_transaction
 from .forms import (
     AddTradeForm, AdminWalletForm, AdjustFundsForm, CardEditForm, CustomEmailForm,
     UserAdminWalletForm, AdminCreateDepositForm, TraderPortfolioForm,
@@ -934,14 +936,15 @@ def panel_fmp_search(request):
 
 
 def _apply_trade(user, cd):
-    """Create a CopyTrade and update the user's roi/percentage_roi."""
+    """Create a CopyTrade and add its P/L to the user's roi/percentage_roi.
+
+    The balance the % applies to is frozen on the trade (base_amount) and the
+    amounts added are recorded (applied_*), so later edits/deletes can apply
+    exactly the difference -- see trade_ledger.py.
+    """
     balance     = user.balance or Decimal("0")
     earning_pct = cd["earning_pct"]
-    pnl_amount  = (balance * earning_pct / Decimal("100")).quantize(Decimal("0.01"))
-
-    user.roi            = (user.roi            or Decimal("0")) + pnl_amount
-    user.percentage_roi = (user.percentage_roi or Decimal("0")) + earning_pct
-    user.save(update_fields=["roi", "percentage_roi"])
+    pnl_amount  = pnl_for(balance, earning_pct)
 
     asset = cd["asset"]
     _crypto_syms = set(ASSET_MAP.get("crypto", []))
@@ -953,19 +956,23 @@ def _apply_trade(user, cd):
         inferred_type = "forex"
     else:
         inferred_type = "stock"
-    return CopyTrade.objects.create(
-        user        = user,
-        asset       = asset,
-        asset_type  = inferred_type,
-        asset_logo  = f"https://images.financialmodelingprep.com/symbol/{asset}.png",
-        direction   = cd["direction"],
-        entry       = cd["entry"],
-        earning_pct = earning_pct,
-        pnl         = pnl_amount,
-        duration    = cd["duration"],
-        status      = cd["status"],
-        created_at  = cd.get("created_at") or timezone.now(),
-    )
+    with db_transaction.atomic():
+        trade = CopyTrade(
+            user        = user,
+            asset       = asset,
+            asset_type  = inferred_type,
+            asset_logo  = f"https://images.financialmodelingprep.com/symbol/{asset}.png",
+            direction   = cd["direction"],
+            entry       = cd["entry"],
+            earning_pct = earning_pct,
+            pnl         = pnl_amount,
+            base_amount = balance,
+            duration    = cd["duration"],
+            status      = cd["status"],
+            created_at  = cd.get("created_at") or timezone.now(),
+        )
+        settle(trade)   # saves the trade and adds pnl / earning_pct to the user
+    return trade
 
 
 @superuser_required
@@ -1051,12 +1058,37 @@ def all_trade_records(request):
 
 @superuser_required
 def copy_trade_record_edit(request, pk):
-    """Edit an individual CopyTrade record."""
+    """Edit an individual CopyTrade record; the investor's profit moves by the difference.
+
+    - Earning % changed (PNL left alone): PNL = frozen base x new %.
+    - PNL typed in: that amount is used as-is (explicit override).
+    Only the difference from what the trade already contributed is applied.
+    """
     trade = get_object_or_404(CopyTrade, pk=pk)
+    # The ModelForm writes into `trade` during validation, so remember the old values first.
+    old_pct, old_pnl = trade.earning_pct, trade.pnl
     form  = EditCopyTradeForm(request.POST or None, instance=trade)
     if form.is_valid():
-        form.save()
-        messages.success(request, f"Trade #{trade.pk} updated.")
+        new_pct, typed_pnl = form.cleaned_data["earning_pct"], form.cleaned_data["pnl"]
+        if typed_pnl != old_pnl:
+            new_pnl = typed_pnl
+        elif new_pct != old_pct:
+            base = trade.base_amount
+            if base is None:               # legacy trade whose base couldn't be recovered
+                base = trade.user.balance or Decimal("0")
+                trade.base_amount = base
+            new_pnl = pnl_for(base, new_pct)
+        else:
+            new_pnl = old_pnl
+        with db_transaction.atomic():
+            trade = form.save(commit=False)
+            trade.pnl = new_pnl
+            delta = settle(trade)
+        if delta:
+            sign = "+" if delta > 0 else "-"
+            messages.success(request, f"Trade #{trade.pk} updated. {trade.user.email}'s profit adjusted by {sign}${abs(delta):,.2f}.")
+        else:
+            messages.success(request, f"Trade #{trade.pk} updated. No change to the investor's profit.")
         # Return to the page we came from (add_trade for single, bulk for all)
         referer = request.META.get("HTTP_REFERER", "")
         if "bulk" in referer:
@@ -1075,9 +1107,14 @@ def copy_trade_record_delete(request, pk):
     """Delete an individual CopyTrade record."""
     trade   = get_object_or_404(CopyTrade, pk=pk)
     user_pk = trade.user_id
+    email   = trade.user.email
     referer = request.META.get("HTTP_REFERER", "")
-    trade.delete()
-    messages.success(request, f"Trade #{pk} deleted.")
+    delta   = reverse_and_delete(trade)   # removes exactly what this trade had added
+    if delta:
+        sign = "+" if delta > 0 else "-"
+        messages.success(request, f"Trade #{pk} deleted. {email}'s profit adjusted by {sign}${abs(delta):,.2f}.")
+    else:
+        messages.success(request, f"Trade #{pk} deleted.")
     if "bulk" in referer:
         return redirect(referer)
     return redirect("panel:investor_add_trade", user_pk=user_pk)

@@ -86,7 +86,9 @@
         <div class="mb-4">
           <label class="block text-xs font-semibold uppercase tracking-widest mb-1.5" style="color:#94a3b8;">PNL (USD)</label>
           {{ form.pnl }}
-          <p class="text-xs mt-1" style="color:#64748b;">Direct override — does not auto-recalculate.</p>
+          <p class="text-xs mt-1" style="color:#64748b;">
+            {% if trade.base_amount is not None %}Recalculated from the frozen base (${{ trade.base_amount }}) when Earning % changes; you can also type an amount.{% else %}Type an amount, or change Earning % to recalculate from the investor's balance.{% endif %}
+          </p>
           {% if form.pnl.errors %}<p class="text-xs mt-1" style="color:#f87171;">{{ form.pnl.errors.0 }}</p>{% endif %}
         </div>
 
@@ -106,6 +108,12 @@
 
       </div>
 
+      <!-- Effect on the investor's profit (applies only the difference) -->
+      <div class="mb-4 px-4 py-3 text-sm" style="background:#0f1a33;border:1px solid #263353;border-radius:4px;color:#cbd5e1;">
+        <p>This trade currently contributes <strong style="color:#f8fafc;">${{ trade.applied_roi }}</strong> to {{ trade.user.email }}'s profit.</p>
+        <p class="mt-1">Saving will change their profit by <strong id="pnl-delta" style="color:#f8fafc;">$0.00</strong>.</p>
+      </div>
+
       <div class="flex gap-3 mt-2">
         <button type="submit" class="btn btn-primary flex-1">Save Changes</button>
         <a href="{% url 'panel:investor_add_trade' trade.user.pk %}" class="btn btn-ghost">Cancel</a>
@@ -113,4 +121,29 @@
     </form>
   </div>
 </div>
+
+<script>
+(function () {
+  var pct = document.getElementById("{{ form.earning_pct.id_for_label }}");
+  var pnl = document.getElementById("{{ form.pnl.id_for_label }}");
+  var out = document.getElementById("pnl-delta");
+  if (!pct || !pnl || !out) return;
+  var base = {% if trade.base_amount is not None %}{{ trade.base_amount|stringformat:"s" }}{% else %}null{% endif %};
+  var applied = {{ trade.applied_roi|stringformat:"s" }};
+  function money(v) { return (v < 0 ? "-$" : "+$") + Math.abs(v).toFixed(2); }
+  function refresh() {
+    var p = parseFloat(pnl.value);
+    var d = isNaN(p) ? 0 : Math.round((p - applied) * 100) / 100;
+    out.textContent = d === 0 ? "$0.00" : money(d);
+    out.style.color = d > 0 ? "#4ade80" : d < 0 ? "#f87171" : "#f8fafc";
+  }
+  pct.addEventListener("input", function () {
+    var v = parseFloat(pct.value);
+    if (base !== null && !isNaN(v)) pnl.value = (Math.round(base * v) / 100).toFixed(2);
+    refresh();
+  });
+  pnl.addEventListener("input", refresh);
+  refresh();
+})();
+</script>
 {% endblock %}

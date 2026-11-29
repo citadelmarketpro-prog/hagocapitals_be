@@ -529,6 +529,11 @@ class CopyTrade(models.Model):
     entry             = models.DecimalField(max_digits=18, decimal_places=2, default=0)   # entry price
     earning_pct       = models.DecimalField(max_digits=8,  decimal_places=2, default=0)   # % entered by admin
     pnl               = models.DecimalField(max_digits=18, decimal_places=2, default=0)   # calculated USD value
+    # Ledger: what this trade has actually put into the investor's account, so
+    # edits/deletes apply only the difference (see dashboard/trade_ledger.py).
+    base_amount       = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)  # balance the % applies to, frozen at creation
+    applied_roi       = models.DecimalField(max_digits=18, decimal_places=2, default=0)  # currently included in user.roi
+    applied_pct       = models.DecimalField(max_digits=8,  decimal_places=2, default=0)  # currently included in user.percentage_roi
     duration          = models.CharField(max_length=10, choices=DURATION_CHOICES, default="1h")
     status            = models.CharField(max_length=20, choices=STATUS_CHOICES, default="open")
     created_at        = models.DateTimeField(default=timezone.now)  # admin-editable at creation, not forced to "now"

@@ -90,7 +90,7 @@
       <td>
         <div class="flex gap-1">
           <a href="{% url 'panel:copy_trade_record_edit' t.pk %}" class="btn btn-ghost" style="padding:3px 10px; font-size:11px;">Edit</a>
-          <form method="post" action="{% url 'panel:copy_trade_record_delete' t.pk %}" onsubmit="return confirm('Delete this trade?')">
+          <form method="post" action="{% url 'panel:copy_trade_record_delete' t.pk %}" onsubmit="return confirm('Delete this trade? Its P/L of ${{ t.applied_roi }} will be reversed on {{ t.user.email|escapejs }}.')">
             {% csrf_token %}
             <button type="submit" class="btn btn-danger" style="padding:3px 10px; font-size:11px;">Del</button>
           </form>
