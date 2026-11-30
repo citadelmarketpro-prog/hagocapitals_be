@@ -182,6 +182,7 @@ def seed_trader_demo_data(trader, rows: int = 6) -> None:
     if trader.copiers == 0:               updates["copiers"]               = random.randint(20, 600)
     if trader.followers == 0:             updates["followers"]             = random.randint(50, 800)
     if trader.min_account_threshold == 0: updates["min_account_threshold"] = random.choice([50000, 75000, 100000, 150000])
+    if trader.copy_value == 0:            updates["copy_value"]            = round(random.uniform(1_000_000, 25_000_000), 2)
     if trader.trading_days == 0:          updates["trading_days"]          = random.randint(500, 2600)
     if trader.max_drawdown == 0:          updates["max_drawdown"]          = round(random.uniform(3, 10), 2)
     if trader.cumulative_earnings_copiers == 0:

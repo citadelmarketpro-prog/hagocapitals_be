@@ -363,6 +363,8 @@ class TraderDetailSerializer(TraderSerializer):
             "avg_score_7d", "profitable_weeks_pct", "total_trades_12m",
             "avg_profit_pct", "avg_loss_pct", "total_wins", "total_losses",
             "frequently_traded", "win_rate_pct",
+            # Overview stats: profit share (%) and total capital under copy ($)
+            "profit_share", "copy_value",
             # Portfolio tab visibility (positions come from /api/traders/<pk>/portfolio/)
             "blur_portfolio", "blur_portfolio_amount",
         ]

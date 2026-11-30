@@ -172,6 +172,7 @@ class TraderForm(forms.ModelForm):
             "name", "username", "bio", "avatar",
             "country", "country_flag", "badge", "is_active",
             "gain", "copiers", "followers", "min_account_threshold", "capital",
+            "profit_share", "copy_value",
             "trades", "avg_trade_time",
             "trading_days", "category", "risk", "trend_direction",
             "tags",

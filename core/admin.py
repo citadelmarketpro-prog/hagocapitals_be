@@ -149,7 +149,7 @@ class TraderAdmin(admin.ModelAdmin):
         ("List stats", {
             "fields": (
                 "gain", "copiers", "followers", "capital",
-                "min_account_threshold", "trading_days",
+                "min_account_threshold", "profit_share", "copy_value", "trading_days",
                 "category", "risk", "trend_direction",
                 "trades", "avg_trade_time",
             ),

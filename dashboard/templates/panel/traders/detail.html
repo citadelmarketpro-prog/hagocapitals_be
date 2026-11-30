@@ -49,6 +49,14 @@
           <p class="font-bold" style="color:#f8fafc;">${{ obj.min_account_threshold|floatformat:0|intcomma }}</p>
         </div>
         <div class="p-3 rounded-lg text-center" style="background:#131c2e; border:1px solid #263353;">
+          <p class="text-xs" style="color:#94a3b8;">Profit Share</p>
+          <p class="font-bold" style="color:#f8fafc;">{{ obj.profit_share }}%</p>
+        </div>
+        <div class="p-3 rounded-lg text-center" style="background:#131c2e; border:1px solid #263353;">
+          <p class="text-xs" style="color:#94a3b8;">Copy Value</p>
+          <p class="font-bold" style="color:#f8fafc;">${{ obj.copy_value|floatformat:0|intcomma }}</p>
+        </div>
+        <div class="p-3 rounded-lg text-center" style="background:#131c2e; border:1px solid #263353;">
           <p class="text-xs" style="color:#94a3b8;">Portfolio Blurred</p>
           <p class="font-bold" style="color:{% if obj.blur_portfolio %}#fbbf24{% else %}#22c55e{% endif %};">{% if obj.blur_portfolio %}On{% else %}Off{% endif %}</p>
         </div>
