@@ -329,7 +329,7 @@ class Trader(models.Model):
     current_positions   = models.PositiveIntegerField(default=0)
     min_account_threshold = models.DecimalField(max_digits=20, decimal_places=2, default=0)
     profit_share       = models.PositiveSmallIntegerField(default=15, validators=[MaxValueValidator(100)], help_text="Percentage of profits shared with the trader, e.g. 15 means 15%.")
-    copy_value         = models.DecimalField(max_digits=20, decimal_places=2, default=0, help_text="Total capital currently being copied for this trader (AUM under copy), e.g. 15000000 for $15M.")
+    copy_value         = models.DecimalField(max_digits=20, decimal_places=2, default=100000, help_text="Total capital currently being copied for this trader (AUM under copy), e.g. 15000000 for $15M.")
     expert_rating      = models.DecimalField(max_digits=3, decimal_places=2, default=5.00, help_text="Rating out of 5.00.")
 
     # Performance stats
