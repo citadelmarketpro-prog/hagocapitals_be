@@ -1,3 +1,4 @@
+import secrets
 import uuid
 
 from django.conf import settings
@@ -36,6 +37,14 @@ class UserManager(DjangoUserManager):
         return self.create_user(email, password, **extra_fields)
 
 
+def generate_unique_account_id():
+    """Random 10-digit numeric account ID not used by any other user."""
+    while True:
+        account_id = str(secrets.randbelow(9 * 10**9) + 10**9)
+        if not User.objects.filter(account_id=account_id).exists():
+            return account_id
+
+
 class User(AbstractUser):
     """
     Extended user model for HagosCapital.
@@ -43,8 +52,20 @@ class User(AbstractUser):
     """
     username = None
     email = models.EmailField(unique=True)
+    account_id = models.CharField(
+        max_length=10, unique=True, null=True, blank=True, editable=False,
+        help_text="Auto-generated unique 10-digit account number.",
+    )
 
     objects = UserManager()
+
+    def save(self, *args, **kwargs):
+        # Every user gets an account ID the first time they're saved.
+        if not self.account_id:
+            self.account_id = generate_unique_account_id()
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "account_id"}
+        super().save(*args, **kwargs)
 
     # Profile
     avatar = CloudinaryField("avatar", folder="avatars", null=True, blank=True)

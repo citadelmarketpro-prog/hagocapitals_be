@@ -94,7 +94,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model  = User
         fields = [
-            "id", "email", "first_name", "last_name",
+            "id", "account_id", "email", "first_name", "last_name",
             "avatar_url", "bio",
             "balance", "roi", "percentage_roi",
             "kyc_status",
@@ -103,7 +103,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "date_joined",
         ]
         read_only_fields = [
-            "id", "email", "balance", "roi", "percentage_roi",
+            "id", "account_id", "email", "balance", "roi", "percentage_roi",
             "kyc_status", "allow_transfer", "two_factor_enabled", "date_joined",
         ]
 

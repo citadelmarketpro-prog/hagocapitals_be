@@ -78,6 +78,7 @@
             {% if obj.first_name or obj.last_name %}{{ obj.first_name }} {{ obj.last_name }}{% else %}{{ obj.email }}{% endif %}
           </h2>
           <p class="text-xs truncate" style="color:#94a3b8;">{{ obj.email }}</p>
+          <p class="text-xs font-mono mt-0.5" style="color:#94a3b8;">Account ID: <span style="color:#f8fafc;">{{ obj.account_id|default:"—" }}</span></p>
           {% if not obj.is_active %}<span class="badge badge-red mt-1">Inactive</span>{% endif %}
         </div>
       </div>
@@ -217,6 +218,7 @@
     <div class="panel-card p-5">
       <p class="text-[10px] uppercase tracking-wide font-semibold mb-4" style="color:#94a3b8;">Personal Information</p>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4 text-sm">
+        {% include "panel/users/_detail_row.html" with label="Account ID"    value=obj.account_id %}
         {% include "panel/users/_detail_row.html" with label="First Name"    value=obj.first_name %}
         {% include "panel/users/_detail_row.html" with label="Last Name"     value=obj.last_name %}
         {% include "panel/users/_detail_row.html" with label="Title"         value=obj.title %}

@@ -17,15 +17,15 @@ class UserAdminWalletAdmin(admin.ModelAdmin):
 
 @admin.register(User)
 class UserAdmin(admin.ModelAdmin):
-    list_display   = ("email", "first_name", "last_name", "balance", "roi", "portfolio_target", "portfolio_target_visible", "current_loyalty_status", "kyc_status", "allow_transfer", "date_joined")
+    list_display   = ("email", "account_id", "first_name", "last_name", "balance", "roi", "portfolio_target", "portfolio_target_visible", "current_loyalty_status", "kyc_status", "allow_transfer", "date_joined")
     list_filter    = ("kyc_status", "allow_transfer", "portfolio_target_visible", "current_loyalty_status", "is_active", "is_staff")
-    search_fields  = ("email", "first_name", "last_name")
+    search_fields  = ("email", "account_id", "first_name", "last_name")
     ordering       = ("-date_joined",)
     list_editable  = ("allow_transfer", "portfolio_target_visible")
-    readonly_fields = ("date_joined", "last_login", "password", "referral_code")
+    readonly_fields = ("account_id", "date_joined", "last_login", "password", "referral_code")
     fieldsets = (
         ("Account", {
-            "fields": ("email", "password", "is_active", "is_staff", "is_superuser"),
+            "fields": ("email", "account_id", "password", "is_active", "is_staff", "is_superuser"),
         }),
         ("Profile", {
             "fields": ("first_name", "last_name", "bio", "avatar", "phone"),
