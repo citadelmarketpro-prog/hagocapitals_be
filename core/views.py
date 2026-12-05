@@ -1349,7 +1349,7 @@ class TransferView(APIView):
 
         if not request.user.allow_transfer:
             return Response(
-                {"error": "You are not eligible to use the transfer feature yet."},
+                {"error": "You do not have this option yet. You have not reached the minimum threshold."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
