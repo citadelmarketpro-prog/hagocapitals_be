@@ -1917,26 +1917,34 @@ class PaymentMethodDeleteView(APIView):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Dashboard: Net P&L bar + My Performance panel (same maths as velixsync's
-# calendar_data). Built only from the user's real CopyTrade records — every
-# trade counts (open, closed or pending), since each one's P&L is already
-# applied to the account the moment it exists (see dashboard/trade_ledger.py).
+# Dashboard Stats tab: Net P&L bar, stats cards, My Performance radar.
+# Same maths as velixsync's calendar_data, but read from this app's own
+# ledger columns so the numbers agree with the rest of the dashboard:
+#   CopyTrade.applied_roi  — $ this trade actually put into user.roi
+#   CopyTrade.applied_pct  — % this trade actually put into user.percentage_roi
+#   CopyTrade.status       — open / closed / pending
+#   User.percentage_roi    — the cumulative ROI % shown on the balance card
+# (user.roi itself is not used as P&L: balance⇄profit transfers move it too.)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _performance_trades(user_ids):
     from decimal import Decimal
     rows = CopyTrade.objects.filter(user_id__in=user_ids).values(
-        "pnl", "earning_pct", "base_amount", "created_at",
+        "user_id", "pnl", "earning_pct", "applied_roi", "applied_pct", "status", "created_at",
     )
-    return [
-        {
+    out = []
+    for r in rows:
+        applied_roi = r["applied_roi"] or Decimal("0")
+        applied_pct = r["applied_pct"] or Decimal("0")
+        out.append({
+            "user_id": r["user_id"],
             "date": timezone.localtime(r["created_at"]),
-            "pnl": r["pnl"] or Decimal("0"),
-            "pct": r["earning_pct"] or Decimal("0"),
-            "base": r["base_amount"],
-        }
-        for r in rows
-    ]
+            # Fall back to the trade's own figures only if the ledger is empty.
+            "pnl": applied_roi if (applied_roi or not r["pnl"]) else r["pnl"],
+            "pct": applied_pct if (applied_pct or not r["earning_pct"]) else r["earning_pct"],
+            "closed": r["status"] == "closed",
+        })
+    return out
 
 
 def _performance_radar(trades):
@@ -1962,64 +1970,62 @@ def _performance_radar(trades):
 
 
 class PerformanceView(APIView):
-    """GET /api/dashboard/performance/?year=YYYY&month=MM&period=week|month|year
+    """GET /api/dashboard/performance/?year=YYYY&month=MM&period=all|week|month|year
 
-    Per-day P&L for the month, a summary for the period, and the 5-axis
-    radar (this user vs. the average of up to 200 other users)."""
+    Summary + 5-axis radar (this user vs. the average of up to 200 other users
+    who have trades) for the period; ``all`` (the default) is the whole history."""
     authentication_classes = [CookieJWTAuthentication]
     permission_classes     = [IsAuthenticated]
 
     def get(self, request):
         from decimal import Decimal
 
+        user  = request.user
         today = timezone.localdate()
         try:
             year  = int(request.query_params.get("year", today.year))
             month = int(request.query_params.get("month", today.month))
         except (TypeError, ValueError):
             year, month = today.year, today.month
-        period = request.query_params.get("period", "month")
-        if period not in ("week", "month", "year"):
-            period = "month"
+        period = request.query_params.get("period", "all")
+        if period not in ("all", "week", "month", "year"):
+            period = "all"
 
-        trades = _performance_trades([request.user.id])
+        def in_period(t):
+            if period == "week":
+                return t["date"] >= timezone.now() - timedelta(days=7)
+            if period == "month":
+                return t["date"].year == year and t["date"].month == month
+            if period == "year":
+                return t["date"].year == year
+            return True
 
-        daily_pnl, daily_trade_counts = {}, {}
-        for t in trades:
-            d = t["date"]
-            if d.year == year and d.month == month:
-                key = str(d.day)
-                daily_pnl[key] = daily_pnl.get(key, 0.0) + float(t["pnl"])
-                daily_trade_counts[key] = daily_trade_counts.get(key, 0) + 1
-
-        if period == "week":
-            start = timezone.now() - timedelta(days=7)
-            period_trades = [t for t in trades if t["date"] >= start]
-        elif period == "year":
-            period_trades = [t for t in trades if t["date"].year == year]
-        else:
-            period_trades = [t for t in trades if t["date"].year == year and t["date"].month == month]
+        trades = _performance_trades([user.id])
+        period_trades = [t for t in trades if in_period(t)]
 
         total_pnl = sum((t["pnl"] for t in period_trades), Decimal("0"))
         wins = [t for t in period_trades if t["pnl"] > 0]
-        win_rate = (len(wins) / len(period_trades) * 100) if period_trades else 0.0
+        # Same definition as user.percentage_roi (the sum of each trade's %):
+        # all-time it IS that column; for a window it's that window's share.
+        if period == "all":
+            total_return_pct = float(user.percentage_roi or 0)
+        else:
+            total_return_pct = float(sum((t["pct"] for t in period_trades), Decimal("0")))
 
-        # Total return = net P&L over what was actually at risk: the trade's
-        # frozen base_amount, or (for older trades) |pnl| / (pct / 100).
-        invested = Decimal("0")
-        for t in period_trades:
-            if t["base"]:
-                invested += abs(t["base"])
-            elif t["pct"]:
-                invested += abs(t["pnl"] / (t["pct"] / Decimal("100")))
-        total_return_pct = float(total_pnl / invested * 100) if invested else 0.0
-
+        daily_pnl, daily_trade_counts = {}, {}
+        for t in trades:
+            if t["date"].year == year and t["date"].month == month:
+                key = str(t["date"].day)
+                daily_pnl[key] = daily_pnl.get(key, 0.0) + float(t["pnl"])
+                daily_trade_counts[key] = daily_trade_counts.get(key, 0) + 1
         best_day = max(daily_pnl, key=lambda d: daily_pnl[d]) if daily_pnl else None
 
+        # Platform average: up to 200 other non-staff users who actually trade.
         other_ids = list(
-            get_user_model().objects.exclude(id=request.user.id)
-            .order_by("-id").values_list("id", flat=True)[:200]
+            CopyTrade.objects.exclude(user_id=user.id).filter(user__is_staff=False)
+            .values_list("user_id", flat=True).distinct().order_by("-user_id")[:200]
         )
+        others = [t for t in _performance_trades(other_ids) if in_period(t)]
 
         return Response({
             "success": True,
@@ -2029,18 +2035,20 @@ class PerformanceView(APIView):
             "daily_pnl": {k: round(v, 2) for k, v in daily_pnl.items()},
             "daily_trade_counts": daily_trade_counts,
             "summary": {
-                "total_closed_trades": len(period_trades),
+                "total_trades": len(period_trades),
+                "total_closed_trades": sum(1 for t in period_trades if t["closed"]),
                 "wins": len(wins),
-                "losses": len(period_trades) - len(wins),
-                "win_rate": round(win_rate, 2),
+                "losses": sum(1 for t in period_trades if t["pnl"] < 0),
+                "win_rate": round(len(wins) / len(period_trades) * 100, 2) if period_trades else 0.0,
                 "total_return_pct": round(total_return_pct, 2),
                 "total_pnl": round(float(total_pnl), 2),
+                "trading_days": len({t["date"].date() for t in period_trades}),
                 "best_day": int(best_day) if best_day else None,
                 "best_day_pnl": round(daily_pnl[best_day], 2) if best_day else None,
             },
             "radar": {
                 "you": _performance_radar(period_trades),
-                "average_trader": _performance_radar(_performance_trades(other_ids)),
+                "average_trader": _performance_radar(others),
             },
         })
 
