@@ -10,6 +10,8 @@ from .views import (
     NewsListView,
     PortfolioBreakdownView,
     PortfolioChartView,
+    PerformanceView,
+    PerformanceSeasonalityView,
     Resend2FACodeView,
     TransferInfoView,
     TransferView,
@@ -113,6 +115,8 @@ dashboard_urlpatterns = [
     path("copy-trades/",          CopyTradeListView.as_view(),         name="dashboard-copy-trades"),
     path("portfolio-breakdown/",  PortfolioBreakdownView.as_view(),    name="dashboard-portfolio-breakdown"),
     path("portfolio-chart/",      PortfolioChartView.as_view(),        name="dashboard-portfolio-chart"),
+    path("performance/",          PerformanceView.as_view(),           name="dashboard-performance"),
+    path("performance/seasonality/", PerformanceSeasonalityView.as_view(), name="dashboard-performance-seasonality"),
 ]
 
 # Transfer URLs — registered at /api/transfer/ in main urls.py
