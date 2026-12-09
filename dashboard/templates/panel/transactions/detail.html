@@ -97,6 +97,10 @@
       <p class="text-xs font-semibold uppercase tracking-widest mb-3" style="color:#94a3b8;">Actions</p>
       <form method="post" action="{% url 'panel:transaction_approve' obj.pk %}" class="mb-4">
         {% csrf_token %}
+        <div class="mb-2">
+          <label class="form-label">Note to user (optional, added to their approval notification)</label>
+          <textarea name="note" class="form-control" rows="2" maxlength="500" placeholder="e.g. Thanks — funds are on their way"></textarea>
+        </div>
         <button type="submit" class="btn btn-success">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
           Approve {% if obj.tx_type == "deposit" %}— Add ${{ obj.amount_usd|floatformat:2|intcomma }} to balance{% else %}— Deduct ${{ obj.amount_usd|floatformat:2|intcomma }} from {{ obj.withdraw_from_label|default:"balance" }}{% endif %}
@@ -105,8 +109,8 @@
       <form method="post" action="{% url 'panel:transaction_reject' obj.pk %}">
         {% csrf_token %}
         <div class="mb-2">
-          <label class="form-label">Rejection note (optional, shown to the user)</label>
-          <textarea name="note" class="form-control" rows="2" placeholder="e.g. Receipt doesn't match the amount sent"></textarea>
+          <label class="form-label">Reason for rejection (required, shown in the user's notification)</label>
+          <textarea name="note" class="form-control" rows="2" maxlength="500" required placeholder="e.g. Receipt doesn't match the amount sent"></textarea>
         </div>
         <button type="submit" class="btn btn-danger">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -122,6 +126,9 @@
         {% else %}${{ obj.amount_usd|floatformat:2|intcomma }} was deducted from {{ obj.user.email }}'s {{ obj.withdraw_from_label|default:"balance" }}.{% endif %}
       </p>
     </div>
+    {% if obj.admin_note %}
+      <p class="text-xs mt-2" style="color:#86efac;">Note given to user: "{{ obj.admin_note }}"</p>
+    {% endif %}
     {% else %}
     <div class="p-3 rounded-lg" style="background:#2a1010; border:1px solid #3a1515;">
       <div class="flex items-center gap-2">

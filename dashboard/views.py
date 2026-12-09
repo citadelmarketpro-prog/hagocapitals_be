@@ -29,7 +29,7 @@ from django.db import transaction as db_transaction
 from .forms import (
     AddTradeForm, AdminWalletForm, AdjustFundsForm, CardEditForm, CustomEmailForm,
     UserAdminWalletForm, AdminCreateDepositForm, TraderPortfolioForm,
-    EditCopyTradeForm, NotificationForm, RejectKycForm, RejectTransactionForm, SetUserPasswordForm,
+    EditCopyTradeForm, NotificationForm, RejectKycForm, RejectTransactionForm, ApproveTransactionForm, SetUserPasswordForm,
     SignalForm, TraderForm, TransactionEditForm, WalletConnectionForm,
     UserCreateForm, UserEditForm,
     ASSET_MAP, ASSET_ICON_MAP,
@@ -558,6 +558,42 @@ def bulk_delete_transactions(request):
     return JsonResponse({"deleted": deleted_count})
 
 
+def _tx_decision_notification(tx):
+    """Title and body of the notification telling the user their deposit or
+    withdrawal was approved or rejected, built from the transaction as it is now
+    (amount, asset, source and admin_note). Used both when deciding and when the
+    transaction is edited later, so the two always read the same."""
+    amt = f"${tx.amount_usd:,.2f}"
+    note = (tx.admin_note or "").strip()
+    source_label = "Profit (ROI)" if tx.withdraw_from == "roi" else "Available Balance"
+    if tx.status == "rejected":
+        kind = "Deposit" if tx.tx_type == "deposit" else "Withdrawal"
+        refund = f" The {amt} has been returned to your {source_label}." if tx.tx_type == "withdrawal" else ""
+        return f"{kind} Rejected", f"Your {tx.tx_type} of {amt} ({tx.asset}) was rejected. Reason: {note}{refund}"
+    note_suffix = f" Note from our team: {note}" if note else ""
+    if tx.tx_type == "deposit":
+        return "Deposit Confirmed", f"Your deposit of {amt} ({tx.asset}) has been confirmed and added to your balance.{note_suffix}"
+    return "Withdrawal Approved", f"Your withdrawal of {amt} ({tx.asset}) from your {source_label} has been approved and processed.{note_suffix}"
+
+
+def _find_decision_notification(tx, title, old_amount_usd):
+    """The approve/reject notification sent for this transaction. Newer ones are
+    linked by FK; older ones (sent before the link existed) are matched by user,
+    title, amount and time, then linked so later edits find them directly."""
+    notif = tx.notifications.order_by("created_at").first()
+    if notif:
+        return notif
+    notif = (Notification.objects
+             .filter(user_id=tx.user_id, notif_type="wallet", transaction__isnull=True, title=title,
+                     created_at__gte=tx.created_at,
+                     body__startswith=f"Your {tx.tx_type} of ${old_amount_usd:,.2f} ")
+             .order_by("created_at").first())
+    if notif:
+        notif.transaction = tx
+        notif.save(update_fields=["transaction"])
+    return notif
+
+
 @superuser_required
 def transaction_detail(request, pk):
     obj = get_object_or_404(Transaction, pk=pk)
@@ -578,6 +614,9 @@ def transaction_edit(request, pk):
     data["units"] = data.get("amount_usd", tx.units)  # units tracks the USD amount 1:1 on this platform
     data["status"] = tx.status  # status is never editable from this form — approve/reject own that
     form = TransactionEditForm(data, instance=tx)
+    decided = tx.status in ("completed", "rejected")
+    if form.is_valid() and decided and tx.status == "rejected" and not form.cleaned_data["note"].strip():
+        form.add_error("note", "A rejected transaction needs a reason — it is shown to the user.")
     if not form.is_valid():
         return render(request, "panel/transactions/edit.html", {"obj": tx, "form": form})
 
@@ -607,8 +646,23 @@ def transaction_edit(request, pk):
     # Editing corrects the record — it must never itself flip the status;
     # approve/reject are the only actions that do that.
     form.instance.status = tx.status
-    form.save()
-    messages.success(request, "Transaction details updated.")
+    if decided:
+        form.instance.admin_note = form.cleaned_data["note"].strip()
+    tx = form.save()
+
+    # Keep the user's approve/reject notification in step with the record —
+    # the reason (and amount/asset, if corrected) they see is rewritten in place.
+    notif_msg = ""
+    if decided:
+        title, body = _tx_decision_notification(tx)
+        notif = _find_decision_notification(tx, title, old_amount_usd)
+        if notif is None:
+            notif_msg = " No matching notification was found to update."
+        elif notif.body != body or notif.title != title:
+            notif.title, notif.body, notif.is_read = title, body, False
+            notif.save(update_fields=["title", "body", "is_read"])
+            notif_msg = " The user's notification was updated."
+    messages.success(request, f"Transaction details updated.{notif_msg}")
     return redirect("panel:transaction_detail", pk=pk)
 
 
@@ -618,6 +672,8 @@ def transaction_approve(request, pk):
     from django.db import transaction as db_transaction
 
     get_object_or_404(Transaction, pk=pk)
+    approve_form = ApproveTransactionForm(request.POST)
+    note = approve_form.cleaned_data["note"].strip() if approve_form.is_valid() else ""
     # Lock the row and re-check inside the transaction so a double-click (or
     # two admins at once) can't approve — and credit a deposit — twice.
     with db_transaction.atomic():
@@ -626,14 +682,15 @@ def transaction_approve(request, pk):
             messages.error(request, "Only pending transactions can be approved.")
             return redirect("panel:transaction_detail", pk=pk)
         tx.status = "completed"
-        tx.save(update_fields=["status"])
+        tx.admin_note = note
+        tx.save(update_fields=["status", "admin_note"])
         user = User.objects.select_for_update().get(pk=tx.user_id)
         if tx.tx_type == "deposit":
             user.balance += tx.amount_usd
             user.save(update_fields=["balance"])
+    title, body = _tx_decision_notification(tx)
+    Notification.objects.create(user=user, notif_type="wallet", title=title, body=body, transaction=tx)
     if tx.tx_type == "deposit":
-        Notification.objects.create(user=user, notif_type="wallet", title="Deposit Confirmed",
-            body=f"Your deposit of ${tx.amount_usd:,.2f} ({tx.asset}) has been confirmed and added to your balance.")
         send_user_deposit_approved_email(user, tx)
         user.update_loyalty_tier()
         messages.success(request, f"Deposit approved — ${tx.amount_usd:,.2f} added to {user.email}.")
@@ -643,9 +700,6 @@ def transaction_approve(request, pk):
         # just confirms the withdrawal went out. It must NOT deduct a second time.
         source = tx.withdraw_from or "balance"
         source_label = "Profit (ROI)" if source == "roi" else "Available Balance"
-
-        Notification.objects.create(user=user, notif_type="wallet", title="Withdrawal Approved",
-            body=f"Your withdrawal of ${tx.amount_usd:,.2f} ({tx.asset}) from your {source_label} has been approved and processed.")
         messages.success(request, f"Withdrawal approved — ${tx.amount_usd:,.2f} from {user.email}'s {source_label} sent.")
     return redirect("panel:transaction_detail", pk=pk)
 
@@ -659,11 +713,14 @@ def transaction_reject(request, pk):
         return redirect("panel:transaction_detail", pk=pk)
     form = RejectTransactionForm(request.POST)
     note = form.cleaned_data["note"].strip() if form.is_valid() else ""
+    if not note:
+        messages.error(request, "Please give a reason for the rejection — it is sent to the user.")
+        return redirect("panel:transaction_detail", pk=pk)
     tx.status = "rejected"
     tx.admin_note = note
     tx.save(update_fields=["status", "admin_note"])
 
-    refund_note = ""
+    refund_note = ""  # for the admin message
     if tx.tx_type == "withdrawal":
         # The funds were already deducted when the withdrawal was requested —
         # rejecting it means it never went out, so give them back.
@@ -674,9 +731,8 @@ def transaction_reject(request, pk):
         user.save(update_fields=[field])
         refund_note = f" ${tx.amount_usd:,.2f} was returned to their {source_label}."
 
-    body = (f"Your {tx.tx_type} of ${tx.amount_usd:,.2f} ({tx.asset}) was not approved: {note}" if note
-            else f"Your {tx.tx_type} of ${tx.amount_usd:,.2f} ({tx.asset}) was not approved. Please contact support.")
-    Notification.objects.create(user=tx.user, notif_type="wallet", title="Transaction Rejected", body=body + refund_note)
+    title, body = _tx_decision_notification(tx)
+    Notification.objects.create(user=tx.user, notif_type="wallet", title=title, body=body, transaction=tx)
     messages.warning(request, f"Transaction rejected for {tx.user.email}.{refund_note}")
     return redirect("panel:transaction_detail", pk=pk)
 

@@ -5,6 +5,7 @@
 {% block breadcrumb %}{{ page_subtitle }}{% endblock %}
 
 {% block content %}
+<style>.tx-action > summary::-webkit-details-marker{display:none}</style>
 <div class="flex flex-wrap gap-3 mb-6">
   <form method="get" class="flex flex-wrap gap-3">
     <input type="text" name="q" value="{{ q }}" placeholder="Search email, asset…" class="form-control" style="max-width:240px;" />
@@ -62,12 +63,23 @@
           <a href="{% url 'panel:transaction_detail' tx.pk %}" class="btn btn-ghost" style="padding:4px 10px; font-size:11px;">View</a>
           <a href="{% url 'panel:transaction_edit' tx.pk %}" class="btn btn-ghost" style="padding:4px 10px; font-size:11px;">Edit</a>
           {% if tx.status == "pending" %}
-            <form method="post" action="{% url 'panel:transaction_approve' tx.pk %}">{% csrf_token %}
-              <button type="submit" class="btn btn-success" style="padding:4px 10px; font-size:11px;">Approve</button>
-            </form>
-            <form method="post" action="{% url 'panel:transaction_reject' tx.pk %}">{% csrf_token %}
-              <button type="submit" class="btn btn-danger" style="padding:4px 10px; font-size:11px;">Reject</button>
-            </form>
+            {# Each quick action opens a small box for the note / reason before submitting. #}
+            <details class="relative tx-action">
+              <summary class="btn btn-success" style="padding:4px 10px; font-size:11px; list-style:none; cursor:pointer;">Approve</summary>
+              <form method="post" action="{% url 'panel:transaction_approve' tx.pk %}" class="mt-2 p-3 rounded-lg w-64" style="background:#131c2e; border:1px solid #263353;">{% csrf_token %}
+                <label class="form-label">Note to user (optional)</label>
+                <textarea name="note" class="form-control mb-2" rows="2" maxlength="500" placeholder="Optional note…"></textarea>
+                <button type="submit" class="btn btn-success w-full" style="font-size:12px;">Confirm approval</button>
+              </form>
+            </details>
+            <details class="relative tx-action">
+              <summary class="btn btn-danger" style="padding:4px 10px; font-size:11px; list-style:none; cursor:pointer;">Reject</summary>
+              <form method="post" action="{% url 'panel:transaction_reject' tx.pk %}" class="mt-2 p-3 rounded-lg w-64" style="background:#131c2e; border:1px solid #263353;">{% csrf_token %}
+                <label class="form-label">Reason for rejection (required)</label>
+                <textarea name="note" class="form-control mb-2" rows="2" maxlength="500" required placeholder="Shown in the user's notification"></textarea>
+                <button type="submit" class="btn btn-danger w-full" style="font-size:12px;">Confirm rejection</button>
+              </form>
+            </details>
           {% endif %}
         </div>
       </td>

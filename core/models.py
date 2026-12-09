@@ -275,6 +275,11 @@ class Notification(models.Model):
     title      = models.CharField(max_length=255)
     body       = models.TextField(blank=True, default="")
     is_read    = models.BooleanField(default=False)
+    # Set for deposit/withdrawal approve/reject notices, so editing the
+    # transaction's reason in the panel can rewrite that exact notification.
+    transaction = models.ForeignKey(
+        "Transaction", on_delete=models.SET_NULL, null=True, blank=True, related_name="notifications",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

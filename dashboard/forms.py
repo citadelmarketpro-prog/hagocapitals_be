@@ -218,15 +218,32 @@ class TraderForm(forms.ModelForm):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TransactionEditForm(forms.ModelForm):
+    # Reason / note shown in the user's approve/reject notification. Only used
+    # once the transaction has been decided; required for rejected ones (checked
+    # in the view, since it depends on the status).
+    note = forms.CharField(required=False, max_length=500)
+
     class Meta:
         model  = Transaction
         fields = ["status", "asset", "units", "amount_usd", "wallet_address"]
 
 
 class RejectTransactionForm(forms.Form):
+    # Required: the reason is sent to the user in their notification.
+    note = forms.CharField(
+        required=True,
+        max_length=500,
+        label="Reason for rejection",
+        widget=forms.Textarea(attrs={"rows": 2, "placeholder": "e.g. Receipt doesn't match the amount sent"}),
+    )
+
+
+class ApproveTransactionForm(forms.Form):
+    # Optional note added to the user's approval notification.
     note = forms.CharField(
         required=False,
-        label="Rejection note",
+        max_length=500,
+        label="Note to user",
         widget=forms.Textarea(attrs={"rows": 2, "placeholder": "Optional note…"}),
     )
 
