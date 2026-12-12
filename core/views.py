@@ -16,8 +16,9 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 
 from .authentication import CookieJWTAuthentication
-from .throttles import RegisterRateThrottle
+from .throttles import ContactRateThrottle, RegisterRateThrottle
 from .email_service import (
+    send_admin_contact_message,
     generate_verification_code,
     is_code_valid,
     send_2fa_code_email,
@@ -2079,3 +2080,55 @@ class PerformanceSeasonalityView(APIView):
                 avg = float(sum(vals) / len(vals)) if vals else 0.0
                 grid.append({"weekday": wd, "month": m, "avg_pnl": round(avg, 2), "trades": len(vals)})
         return Response({"success": True, "grid": grid})
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Public contact form
+# ─────────────────────────────────────────────────────────────────────────────
+
+class ContactMessageView(APIView):
+    """POST /api/contact/ — public /contact-us form.
+
+    Emails the submission to ADMIN_NOTIFICATION_EMAIL (Reply-To = sender).
+    Nothing is stored. Rate-limited per client IP; `website` is a honeypot
+    field that real visitors never see, so bots that fill it get a fake
+    success and no email is sent."""
+    authentication_classes = []
+    permission_classes     = [AllowAny]
+    throttle_classes       = [ContactRateThrottle]
+
+    LIMITS = {
+        "first_name": 80, "last_name": 80, "email": 254, "phone": 40,
+        "company": 120, "country": 80, "message": 5000,
+    }
+    REQUIRED = ("first_name", "last_name", "email", "message")
+
+    def post(self, request):
+        from django.core.exceptions import ValidationError
+        from django.core.validators import validate_email
+
+        if str(request.data.get("website", "")).strip():
+            return Response({"detail": "ok"})
+
+        data, errors = {}, {}
+        for field, limit in self.LIMITS.items():
+            value = str(request.data.get(field, "") or "").strip()
+            if field in self.REQUIRED and not value:
+                errors[field] = "This field is required."
+            elif len(value) > limit:
+                errors[field] = f"Must be {limit} characters or fewer."
+            data[field] = value
+        if data["email"] and "email" not in errors:
+            try:
+                validate_email(data["email"])
+            except ValidationError:
+                errors["email"] = "Enter a valid email address."
+        if errors:
+            return Response({"detail": "Please check the highlighted fields.", "errors": errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        ip = request.META.get("HTTP_X_REAL_IP") or _client_ip(request)
+        if not send_admin_contact_message(data, ip):
+            return Response(
+                {"detail": "We couldn't send your message right now. Please try again shortly."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        return Response({"detail": "ok"})

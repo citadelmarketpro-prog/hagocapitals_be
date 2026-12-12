@@ -24,16 +24,19 @@ def generate_verification_code():
     return str(random.randint(1000, 9999))
 
 
-def send_email(to_email: str, subject: str, html_content: str) -> bool:
+def send_email(to_email: str, subject: str, html_content: str, reply_to: str | None = None) -> bool:
     """Send an HTML email via Resend API."""
     try:
         resend.api_key = settings.RESEND_API_KEY
-        resend.Emails.send({
+        params = {
             "from": settings.DEFAULT_FROM_EMAIL,
             "to": [to_email],
             "subject": subject,
             "html": html_content,
-        })
+        }
+        if reply_to:
+            params["reply_to"] = reply_to
+        resend.Emails.send(params)
         logger.info(f"Email sent successfully to {to_email}")
         return True
     except Exception as e:
@@ -1727,3 +1730,89 @@ def render_custom_email_preview(
     """Render the exact HTML a recipient would receive, without sending — used for
     the admin panel's campaign detail/preview page."""
     return _build_custom_email_html(preview_name, preview_email, message, heading, social_links, cta_text, cta_url)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Admin: public contact-form message
+# ─────────────────────────────────────────────────────────────────────────────
+
+def send_admin_contact_message(data: dict, client_ip: str = "") -> bool:
+    """Forwards a /contact-us form submission to ADMIN_NOTIFICATION_EMAIL.
+
+    Every value is raw visitor input, so it is escaped before going into the
+    HTML. Reply-To is the visitor's address, so staff can answer straight
+    from their inbox."""
+    admin_email = getattr(settings, "ADMIN_NOTIFICATION_EMAIL", settings.EMAIL_HOST_USER)
+    timestamp = timezone.now().strftime("%B %d, %Y at %I:%M %p UTC")
+    name = f"{data.get('first_name', '')} {data.get('last_name', '')}".strip()
+    email = data.get("email", "")
+
+    subject = f"[CONTACT FORM] {name} — {email}"
+    subject = subject.replace("\r", " ").replace("\n", " ")[:200]
+
+    def row(label, key):
+        value = (data.get(key) or "").strip()
+        return _admin_info_row(label, escape(value) if value else '<span style="color:#9ca3af;">Not provided</span>')
+
+    message_html = linebreaks(escape(data.get("message", "")))
+
+    html_content = f"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>{escape(subject)}</title>
+      {_admin_base_styles()}
+    </head>
+    <body>
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:{_ADMIN_BODY_BG}; padding:32px 0;">
+      <tr><td align="center">
+        <table width="600" class="email-container" cellpadding="0" cellspacing="0" border="0" style="background-color:{_ADMIN_BODY_BG};">
+
+          {_admin_header("New Contact Form Message", "Someone has sent a message from the Contact us page.", f"New message from {escape(name)}")}
+
+          <tr>
+            <td align="center" style="background-color:{_ADMIN_BODY_BG}; padding:0;">
+              <table width="600" class="email-container" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td class="content-padding" style="padding:32px 40px;">
+
+                    {_admin_card(f'''
+                    {_admin_section_heading("Message", "#06811d")}
+                    <div style="font-size:14px; line-height:1.7; color:{_ADMIN_TEXT_PRIMARY}; word-break:break-word;">{message_html}</div>
+                    ''', border_left="#06811d")}
+
+                    {_admin_card(f'''
+                    {_admin_section_heading("Sender", "#3b82f6")}
+                    <table cellpadding="0" cellspacing="0" border="0" width="100%">
+                      {row("First Name", "first_name")}
+                      {row("Last Name", "last_name")}
+                      {row("Email", "email")}
+                      {row("Phone", "phone")}
+                      {row("Company", "company")}
+                      {row("Country", "country")}
+                      {_admin_info_row("Sent At", timestamp)}
+                      {_admin_info_row("IP Address", escape(client_ip) or "Unknown")}
+                    </table>
+                    ''', border_left="#3b82f6")}
+
+                    <p style="margin:8px 0 0; font-size:13px; color:{_ADMIN_TEXT_MUTED}; line-height:1.6;">
+                      Reply to this email to answer {escape(name) or "the sender"} directly at {escape(email)}.
+                    </p>
+
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          {_admin_notif_footer()}
+
+        </table>
+      </td></tr>
+    </table>
+    </body>
+    </html>
+    """
+    return send_email(admin_email, subject, html_content, reply_to=email)
